@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>귀여운 과자들 잔뜩 먹고싶어</title>
+<title>귀여운 과자들 전부 다 먹고싶어</title>
 <meta name="claude:search" content="상품과 재고를 직접 입력하고 뽑는 가챠 사이트입니다. 뽑을 때마다 재고가 줄고 기록이 남습니다. 핑크와 초콜릿 색 디자인의 랜덤 뽑기, 쿠지, 캡슐토이 추첨기입니다.">
 <style>
 :root{--pink:#ffc4dc;--hot:#e5679a;--cream:#fff0f5;--choco:#925f6f;--line:#b27f8e}
@@ -29,7 +29,7 @@ main{max-width:920px;margin:36px auto;padding:0 14px;display:grid;grid-template-
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:center}
 </style>
 <header><span class="deco" style="left:4%;top:14px" aria-hidden="true">★</span><span class="deco cream" style="right:5%;top:20px" aria-hidden="true">★</span><span class="deco" style="right:12%;bottom:44px" aria-hidden="true">♥</span><span class="deco cream" style="left:11%;bottom:40px" aria-hidden="true">♥</span>
-<h1><span id="shopName">귀여운 과자들 잔뜩 먹고싶어</span></h1><div class="stock">남은 재고 <b id="total">0</b>개</div>
+<h1><span id="shopName">귀여운 과자들 전부 다 먹고싶어</span></h1><div class="stock">남은 재고 <b id="total">0</b>개</div>
 <img id="banner" alt="" hidden></header>
 <main>
 <div id="play">
@@ -284,7 +284,7 @@ $('export').onclick=()=>{$('bulk').value=db.items.map(i=>[i.name,i.grade,i.stock
 $('undo').onclick=()=>{const b=db.log.at(-1)?.batch;db.log.filter(r=>r.batch===b).forEach(r=>{const i=db.items.find(x=>x.id===r.id);if(i)i.stock++});db.log=db.log.filter(r=>r.batch!==b);$('msg').textContent='취소하고 재고를 되돌렸어요.';save();render()};
 $('clear').onclick=()=>{db.log=[];save();render()};
 let unlocked=false;
-function title(){const n=db.name||'귀여운 과자들 잔뜩 먹고싶어';$('shopName').textContent=n;document.title=n;$('siteName').value=n}
+function title(){const n=db.name||'귀여운 과자들 전부 다 먹고싶어';$('shopName').textContent=n;document.title=n;$('siteName').value=n}
 $('nameForm').onsubmit=e=>{e.preventDefault();const v=$('siteName').value.trim();if(!v)return;db.name=v;if(save())say('사이트 이름을 저장했어요.');title()};
 function banner(){$('banner').hidden=!db.banner;if(db.banner)$('banner').src=db.banner;else $('banner').removeAttribute('src')}
 $('bannerFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;const old=db.banner;try{db.banner=await shrink(f)}catch(x){say('이 사진은 읽을 수 없어요.');return}if(await save())say('메인 이미지를 저장했어요.');else db.banner=old;e.target.value='';banner()};
