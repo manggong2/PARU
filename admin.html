@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>가챠 관리자</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=Jua&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><span class="deco" style="left:4%;top:14px" aria-hidden="true">★</span><span class="deco cream" style="right:5%;top:20px" aria-hidden="true">★</span><span class="deco" style="right:12%;bottom:44px" aria-hidden="true">♥</span><span class="deco cream" style="left:11%;bottom:40px" aria-hidden="true">♥</span>
+<h1><span id="shopName">귀여운 과자들 잔뜩 먹고싶어</span></h1><div class="stock">남은 재고 <b id="total">0</b>개</div>
+</header>
+<main>
+<section class="card center" id="login">
+<h2>관리자 접속</h2>
+<p>연동 코드(영문·숫자 6~20자)와 비밀번호를 입력해 주세요.<br>처음 쓰는 코드라면 그대로 새로 만들어져요.</p>
+<form id="loginForm" class="wide" style="display:grid;gap:10px">
+<input id="code" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="연동 코드" aria-label="연동 코드" required>
+<input id="pin" type="password" autocomplete="off" placeholder="비밀번호 (4자리 이상)" aria-label="비밀번호" required minlength="4">
+<button class="main">접속</button>
+</form>
+<p id="loginMsg" role="status"></p>
+</section>
+<div id="admin" hidden>
+<div class="row"><button id="logout">로그아웃</button></div>
+<p id="adminMsg" role="status" class="center" style="margin:0"></p>
+<section class="card"><h2>연동 코드</h2><p>가챠 페이지에 이 코드를 입력하면 연결돼요. 지금 코드: <b id="current"></b></p><form id="codeForm" class="row"><input id="newCode" autocomplete="off" autocapitalize="none" aria-label="새 코드" placeholder="새 코드" required><button class="main">코드 바꾸기</button></form></section>
+<section class="card"><h2>1번에 뽑을 수 있는 최대 횟수</h2><form id="maxForm" class="row" style="margin-top:12px"><input id="maxTimes" type="number" min="1" max="100" step="1" required aria-label="최대 횟수" style="width:110px"><button class="main">저장</button></form></section>
+<section class="card"><h2>메인 이미지</h2><p>제목 아래에 보일 그림이에요. 행사 포스터나 캐릭터 이미지를 올려 주세요.</p><div class="row"><input id="bannerFile" type="file" accept="image/*" aria-label="메인 이미지"><button id="bannerDel">이미지 빼기</button></div></section>
+<section class="card"><h2>사이트 이름</h2><form id="nameForm" class="row" style="margin-top:12px"><input id="siteName" maxlength="30" required aria-label="사이트 이름"><button class="main">저장</button></form></section>
+<section class="card">
+<h2>상품 DB · 재고</h2>
+<p>확률 방식 <select id="mode"><option value="stock">남은 재고에 비례 (제비뽑기처럼)</option><option value="weight">가중치 지정 (품절 상품 제외)</option></select></p>
+<form id="addForm">
+<input id="name" placeholder="상품명" required aria-label="상품명">
+<input id="grade" placeholder="등급 (A, B…)" aria-label="등급">
+<input id="stock" type="number" min="0" step="1" placeholder="재고" required aria-label="재고">
+<input id="weight" type="number" min="0" step="any" placeholder="가중치(1)" aria-label="가중치">
+<button class="main">추가</button>
+</form>
+<div class="scroll"><table><thead><tr><th>사진</th><th>상품명</th><th>등급</th><th>재고</th><th>가중치</th><th>확률</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+<details><summary>여러 개 한 번에 입력 · 백업</summary>
+<p>한 줄에 하나씩 <b>상품명, 등급, 재고, 가중치</b> 순서로 적어요. 엑셀에서 복사해 붙여도 돼요.</p>
+<textarea id="bulk" aria-label="여러 상품 입력" placeholder="초코 키링, A, 3, 1&#10;딸기 스티커, C, 30, 10"></textarea>
+<div class="row"><button id="bulkAdd">목록에 추가</button><button id="export">현재 DB 꺼내기</button><button id="replace">이 내용으로 DB 교체</button></div>
+<p id="bulkMsg"></p>
+</details>
+</section>
+<section class="card">
+<h2>뽑기 기록</h2>
+<ol id="log" reversed></ol>
+<div class="row"><button id="undo">마지막 뽑기 취소</button><button id="clear">기록 지우기</button></div>
+</section>
+</div>
+</main>
+<div class="foot" aria-hidden="true"></div>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="config.js"></script>
+<script src="shared.js"></script>
+<script>
+let code='', st={}, images={};
+const say=t=>{$('adminMsg').textContent=t};
+const run=(p,ok)=>p.then(()=>say(ok||'저장했어요.'),()=>say('저장하지 못했어요. 인터넷과 Firebase 규칙을 확인해 주세요.'));
+const put=(path,value,ok)=>run(shop(code,path).set(value),ok);
+function shrink(file){return new Promise((ok,no)=>{const r=new FileReader();r.onerror=no;r.onload=()=>{const im=new Image();im.onerror=no;im.onload=()=>{const k=Math.min(1,480/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.max(1,im.width*k|0);c.height=Math.max(1,im.height*k|0);const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);ok(c.toDataURL('image/jpeg',.8))};im.src=r.result};r.readAsDataURL(file)})}
+
+function open_(c){
+  code=c;sessionStorage.setItem('gachaAdmin',c);
+  $('login').hidden=true;$('admin').hidden=false;$('current').textContent=c;say('');
+  shop(c,'images').on('value',s=>{images=s.val()||{};render()});
+  shop(c,'state').on('value',s=>{st=s.val()||{};render()});
+}
+function close_(){
+  if(code){shop(code,'state').off();shop(code,'images').off()}
+  code='';sessionStorage.removeItem('gachaAdmin');
+  $('admin').hidden=true;$('login').hidden=false;$('pin').value='';$('loginMsg').textContent='';$('total').textContent=0;
+}
+$('loginForm').onsubmit=async e=>{
+  e.preventDefault();const c=cleanCode($('code').value), msg=t=>$('loginMsg').textContent=t;
+  if(!validCode(c))return msg('코드는 영문과 숫자 6~20자예요.');
+  if(!connected)return msg('서버에 연결하는 중이에요. 잠시 후 다시 눌러 주세요.');
+  try{
+    const saved=(await shop(c,'pin').once('value')).val(), mine=await hash($('pin').value);
+    if(saved===null){
+      if(!confirmNew(c))return msg('새 코드예요. 한 번 더 누르면 이 코드로 새로 만들어요.');
+      await shop(c).set({pin:mine,state:{name:DEFAULT_NAME,max:10,mode:'stock'}});
+    }else if(saved!==mine)return msg('비밀번호가 달라요.');
+    open_(c);
+  }catch(x){msg('접속하지 못했어요. Firebase 규칙과 인터넷을 확인해 주세요.')}
+};
+let asked='';
+function confirmNew(c){if(asked===c)return true;asked=c;return false}
+
+const idle=node=>node!==document.activeElement;
+function render(){
+  if(!code)return;
+  const list=itemList(st), total=list.reduce((s,i)=>s+chance(st,i),0);
+  $('total').textContent=list.reduce((s,i)=>s+i.stock,0);
+  const name=st.name||DEFAULT_NAME;$('shopName').textContent=name;
+  if(idle($('siteName')))$('siteName').value=name;
+  if(idle($('maxTimes')))$('maxTimes').value=maxTimes(st);
+  $('mode').value=st.mode||'stock';
+  const focus=document.activeElement&&document.activeElement.dataset.key, typed=focus&&document.activeElement.value;
+  $('rows').replaceChildren(...list.map(i=>{
+    const tr=el('tr',null,i.stock?'':'out');tr.append(photoCell(i));
+    for(const k of['name','grade','stock','weight']){
+      const inp=el('input');inp.value=i[k]??'';inp.dataset.key=i.id+':'+k;inp.setAttribute('aria-label',i.name+' '+k);
+      if(k==='stock'||k==='weight'){inp.type='number';inp.min=0;inp.step='any';inp.className='n'}
+      inp.onchange=()=>{const v=k==='stock'?num(inp.value):k==='weight'?Math.max(0,+inp.value||0):inp.value.trim();put('state/items/'+i.id+'/'+k,v)};
+      const td=el('td');td.append(inp);tr.append(td);
+    }
+    tr.append(el('td',i.stock?(total?(chance(st,i)/total*100).toFixed(1):'0.0')+'%':'품절'));
+    const b=el('button','삭제');
+    b.onclick=()=>{if(b.dataset.armed){run(shop(code).update({['state/items/'+i.id]:null,['images/'+i.id]:null}),'삭제했어요.')}else{b.dataset.armed=1;b.textContent='한 번 더'}};
+    const td=el('td');td.append(b);tr.append(td);return tr;
+  }));
+  if(focus){const n=document.querySelector('[data-key="'+focus+'"]');if(n){n.value=typed;n.focus()}}
+  const log=Object.keys(st.log||{}).sort().reverse();
+  $('log').replaceChildren(...log.slice(0,300).map(k=>{const r=st.log[k];return el('li',`${r.time} · ${r.grade?'['+r.grade+'] ':''}${r.name}`)}));
+  $('undo').disabled=!log.length;
+}
+function photoCell(i){
+  const td=el('td'),lab=el('label',null,'thumb'),f=el('input');f.type='file';f.accept='image/*';f.setAttribute('aria-label',i.name+' 사진');
+  if(images[i.id]){const im=el('img');im.src=images[i.id];im.alt=i.name;lab.append(im)}else lab.append('+ 사진');
+  f.onchange=async()=>{if(!f.files[0])return;try{await put('images/'+i.id,await shrink(f.files[0]),i.name+' 사진을 저장했어요.')}catch(x){say('이 사진은 읽을 수 없어요. JPG나 PNG를 골라 주세요.')}};
+  lab.append(f);td.append(lab);return td;
+}
+let seq=0;
+function newItem(name,grade,stock,weight){
+  const id='i'+Date.now().toString(36)+(seq++).toString(36)+Math.random().toString(36).slice(2,5);
+  return [id,{name,grade:grade||'',stock:num(stock),weight:weight===''||weight==null||isNaN(weight)?1:Math.max(0,+weight),order:Date.now()+seq}];
+}
+const parse=text=>text.split('\n').map(l=>l.split(l.includes('\t')?'\t':',').map(x=>x.trim())).filter(a=>a[0]&&a[2]!==undefined&&a[2]!==''&&!isNaN(a[2]));
+function bulk(replace){
+  const rows=parse($('bulk').value), lines=$('bulk').value.split('\n').filter(l=>l.trim()).length;
+  if(!rows.length){$('bulkMsg').textContent='형식을 확인해 주세요: 상품명, 등급, 재고, 가중치';return}
+  const old=itemList(st), items={};
+  for(const a of rows){
+    let [id,item]=newItem(...a);
+    const same=replace&&old.find(o=>o.name===item.name&&o.grade===item.grade&&!items[o.id]);
+    if(same)id=same.id;
+    items[id]=item;
+  }
+  if(replace)run(shop(code,'state/items').set(items));else run(shop(code,'state/items').update(items));
+  $('bulkMsg').textContent=`${rows.length}개 반영`+(lines>rows.length?`, ${lines-rows.length}줄은 형식 오류로 제외`:'');
+}
+$('addForm').onsubmit=e=>{e.preventDefault();const name=$('name').value.trim();if(!name)return;const[id,item]=newItem(name,$('grade').value.trim(),$('stock').value,$('weight').value);e.target.reset();put('state/items/'+id,item,'상품을 추가했어요.')};
+$('mode').onchange=e=>put('state/mode',e.target.value);
+$('bulkAdd').onclick=()=>bulk(false);$('replace').onclick=()=>bulk(true);
+$('export').onclick=()=>{$('bulk').value=itemList(st).map(i=>[i.name,i.grade,i.stock,i.weight].join('\t')).join('\n');$('bulkMsg').textContent='복사해서 메모장이나 엑셀에 보관하세요'};
+$('nameForm').onsubmit=e=>{e.preventDefault();const v=$('siteName').value.trim();if(v)put('state/name',v,'사이트 이름을 저장했어요.')};
+$('maxForm').onsubmit=e=>{e.preventDefault();put('state/max',Math.min(100,Math.max(1,num($('maxTimes').value)||10)),'최대 횟수를 저장했어요.')};
+$('bannerFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{await put('images/_banner',await shrink(f),'메인 이미지를 저장했어요.')}catch(x){say('이 사진은 읽을 수 없어요.')}e.target.value=''};
+$('bannerDel').onclick=()=>put('images/_banner',null,'메인 이미지를 뺐어요.');
+$('undo').onclick=()=>run(shop(code,'state').transaction(cur=>{
+  if(cur===null||!cur.log)return cur;
+  const last=cur.log[Object.keys(cur.log).sort().pop()].batch;
+  for(const k of Object.keys(cur.log))if(cur.log[k].batch===last){const i=(cur.items||{})[cur.log[k].id];if(i)i.stock++;delete cur.log[k]}
+  return cur;
+},undefined,false),'마지막 뽑기를 취소하고 재고를 되돌렸어요.');
+$('clear').onclick=()=>put('state/log',null,'기록을 지웠어요.');
+$('codeForm').onsubmit=async e=>{
+  e.preventDefault();const next=cleanCode($('newCode').value), old=code;
+  if(!validCode(next))return say('코드는 영문과 숫자 6~20자예요.');
+  if(!connected)return say('인터넷 연결을 확인해 주세요.');
+  try{
+    if((await shop(next,'pin').once('value')).exists())return say('이미 사용 중인 코드예요.');
+    const all=(await shop(old).once('value')).val();
+    await shop(next).set(all);
+    close_();await shop(old).remove();open_(next);
+    e.target.reset();say('코드를 바꿨어요. 가챠 페이지에 새 코드를 입력해 주세요.');
+  }catch(x){say('코드를 바꾸지 못했어요.')}
+};
+$('logout').onclick=close_;
+if(startFirebase(t=>{$('loginMsg').textContent=t;$('loginForm').hidden=true})){
+  const c=sessionStorage.getItem('gachaAdmin');if(c)open_(c);
+}
+</script>
+</body>
+</html>
