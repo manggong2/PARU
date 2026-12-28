@@ -1,7 +1,7 @@
 // 가챠 페이지와 관리자 페이지가 같이 쓰는 코드
 const $ = id => document.getElementById(id);
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
-const DEFAULT_NAME = '귀여운 과자들 잔뜩 먹고싶어';
+const DEFAULT_NAME = '귀여운 과자들 전부 다 먹고싶어';
 const num = v => Math.max(0, Math.floor(Number(v) || 0));
 const cleanCode = v => v.trim().toLowerCase();
 const validCode = v => /^[a-z0-9]{6,20}$/.test(v);
