@@ -83,7 +83,7 @@
 <script src="config.js"></script>
 <script src="shared.js"></script>
 <script>
-let payId='', drawing=false, code='', st=null, images={}, busy=false, times=1, queue=[], asked=0, at=0, timers=[];
+let payId='', notice='', drawing=false, code='', st=null, images={}, busy=false, times=1, queue=[], asked=0, at=0, timers=[];
 const colors=['#ff8fbc','#c99aa9','#ffe6b0','#f5466b','#ffc4dc'];
 const later=(f,ms)=>timers.push(setTimeout(f,ms));
 
@@ -121,8 +121,7 @@ function openPay(){
   $('payCount').textContent=r.n+'회 뽑기';$('payAmount').textContent=won(r.amount);$('payAccount').textContent=r.account;
 }
 function closePay(msg){
-  payId='';store.set('gachaPay',null);$('pay').hidden=true;$('play').inert=false;busy=false;render();
-  if(msg)$('msg').textContent=msg;
+  payId='';store.set('gachaPay',null);$('pay').hidden=true;$('play').inert=false;busy=false;notice=msg||'';render();
 }
 async function requestPay(){
   const n=times;
@@ -142,6 +141,7 @@ function checkPay(){
 }
 function draw(){
   if(busy||!st)return;
+  notice='';
   if(!connected){$('msg').textContent='인터넷 연결이 끊겼어요. 잠시 후 다시 눌러 주세요.';return}
   if(paying())requestPay();else doDraw(times);
 }
@@ -152,19 +152,20 @@ function render(){
   const ok=itemList(st).some(i=>chance(st,i)>0);
   times=Math.max(1,Math.min(times,limit()));$('times').textContent=times+'회';
   $('go').disabled=busy||!ok;$('minus').disabled=busy||times<=1;$('plus').disabled=busy||times>=limit();
-  if(!busy)$('msg').textContent=ok?'':'준비된 상품이 모두 나갔어요.';
+  if(!busy)$('msg').textContent=ok?notice:'준비된 상품이 모두 나갔어요.';
 }
 async function doDraw(n,paidId){
   drawing=true;busy=true;$('payRetry').hidden=true;$('payCancel').hidden=!!paidId;
   if(paidId)$('payMsg').textContent='입금 확인 완료! 🎉';
   render();$('msg').textContent='두근두근…';$('globe').classList.add('shake');
-  const batch=Date.now();let got=[], res;
+  const batch=Date.now();let got=[], res, paid=null;
   try{
     res=await shop(code,'state').transaction(cur=>{
       if(cur===null)return cur;
       got=[];cur.log=cur.log||{};
       if(paidId){
         if(!cur.requests||!cur.requests[paidId]||cur.requests[paidId].status!=='paid')return;
+        const q=cur.requests[paidId];paid={sender:q.sender||'',amount:q.amount,n:q.n};
         delete cur.requests[paidId];
       }
       for(let k=0;k<n;k++){
@@ -174,7 +175,7 @@ async function doDraw(n,paidId){
         const pick=pool.find(i=>(r-=chance(cur,i))<0)||pool[pool.length-1];
         cur.items[pick.id].stock--;
         got.push({id:pick.id,name:pick.name,grade:pick.grade||''});
-        cur.log[batch+'_'+String(k).padStart(3,'0')]={batch,id:pick.id,name:pick.name,grade:pick.grade||'',time:new Date(batch).toLocaleString('ko-KR')};
+        cur.log[batch+'_'+String(k).padStart(3,'0')]=Object.assign({batch,id:pick.id,name:pick.name,grade:pick.grade||'',time:new Date(batch).toLocaleString('ko-KR')},paid);
       }
       if(!got.length)return;
       return cur;
