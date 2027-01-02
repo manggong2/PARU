@@ -6,6 +6,32 @@
 <title>귀여운 과자들 전부 다 먹고싶어</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=Jua&display=swap">
 <link rel="stylesheet" href="style.css">
+<style>
+#stage .cap{position:absolute;left:130px;top:170px;width:0;height:0;z-index:2}
+#stage .cap .half{left:-80px}
+#stage .cap .top{top:-80px}
+#stage .cap .bottom{top:0}
+#stage .seam{position:absolute;left:-76px;top:-6px;width:152px;height:12px;border-radius:6px;background:#fff3b0;opacity:0;z-index:3}
+#stage .photo{background:#fff8d8;border:6px solid #fff;outline:4px solid #e5679a;inset:6px}
+#stage .photo img{height:200px;flex:none}
+#stage .photo .grade{font-family:Jua,sans-serif;font-size:1.8rem;color:#c2406f}
+#stage [data-step=paper] .cap{display:none}
+#stage [data-step=paper] .photo{opacity:1;transform:none;transition:none}
+#stage>#count,#stage>#scene,#stage>#hint,#stage>.row{position:relative;z-index:2}
+#stage>#scene{z-index:1}
+#fxBack,#fx,#flash{position:fixed;inset:0;overflow:hidden;pointer-events:none}
+#fx{z-index:3}
+#fxBack{z-index:0}
+#fxBack i,#fx i{position:absolute;font-style:normal;line-height:1}
+#flash{background:#fff8e6;opacity:0;z-index:4}
+</style>
+<style>
+#pay{position:fixed;inset:0;z-index:8;overflow:auto;display:flex;padding:24px 14px;background:rgba(105,62,78,.95)}
+#pay[hidden]{display:none}
+#pay .card{margin:auto}
+#payAmount{font-family:Jua,sans-serif;font-size:2.6rem;color:#c2406f;margin:6px 0}
+#payAccount{white-space:pre-line;font-size:1.3rem;border:3px dashed var(--pink);border-radius:16px;padding:14px;overflow-wrap:anywhere;user-select:text}
+</style>
 </head>
 <body>
 <header><span class="deco" style="left:4%;top:14px" aria-hidden="true">★</span><span class="deco cream" style="right:5%;top:20px" aria-hidden="true">★</span><span class="deco" style="right:12%;bottom:44px" aria-hidden="true">♥</span><span class="deco cream" style="left:11%;bottom:40px" aria-hidden="true">♥</span>
@@ -29,6 +55,16 @@
 </div>
 </main>
 <div class="foot" aria-hidden="true"></div>
+<div id="pay" hidden role="dialog" aria-modal="true" aria-labelledby="payTitle">
+<div class="card wide center">
+<h2 id="payTitle">💌 입금해 주세요</h2>
+<p id="payCount"></p>
+<p id="payAmount"></p>
+<p id="payAccount"></p>
+<p id="payMsg" role="status">입금이 확인되면 뽑기가 시작돼요.</p>
+<div class="row"><button class="main" id="payRetry" hidden>뽑기 시작</button><button id="payCancel">취소</button></div>
+</div>
+</div>
 <div id="result" hidden role="dialog" aria-modal="true" aria-labelledby="resultTitle">
 <h2 id="resultTitle">🎉 뽑기 결과</h2>
 <p id="summary"></p>
@@ -36,8 +72,9 @@
 <button id="done" class="main">확인</button>
 </div>
 <div id="stage" hidden role="dialog" aria-modal="true" aria-label="뽑기 연출">
+<div id="fxBack" aria-hidden="true"></div><div id="fx" aria-hidden="true"></div><div id="flash" aria-hidden="true"></div>
 <div id="count"></div>
-<button id="scene"><span class="half top"></span><span class="paper"></span><span class="half bottom"></span><span class="photo"></span></button>
+<button id="scene"><span class="cap"><span class="half top"></span><span class="half bottom"></span><span class="seam"></span></span><span class="photo"></span></button>
 <div id="hint" aria-live="polite" style="min-height:1.5em"></div>
 <div class="row"><button id="next" class="main" hidden>다음</button><button id="skip">결과 바로 보기</button></div>
 </div>
@@ -46,13 +83,13 @@
 <script src="config.js"></script>
 <script src="shared.js"></script>
 <script>
-let code='', st=null, images={}, busy=false, times=1, queue=[], asked=0, at=0, timers=[];
+let payId='', drawing=false, code='', st=null, images={}, busy=false, times=1, queue=[], asked=0, at=0, timers=[];
 const colors=['#ff8fbc','#c99aa9','#ffe6b0','#f5466b','#ffc4dc'];
 const later=(f,ms)=>timers.push(setTimeout(f,ms));
 
 function showLink(msg){
   if(code){shop(code,'state').off();shop(code,'images').off()}
-  code='';st=null;images={};store.set('gachaCode',null);store.set('gachaPending',null);
+  code='';st=null;images={};payId='';store.set('gachaPay',null);$('pay').hidden=true;$('play').inert=false;busy=false;store.set('gachaCode',null);store.set('gachaPending',null);
   $('play').hidden=true;$('link').hidden=false;$('linkMsg').textContent=msg||'';
   $('shopName').textContent=DEFAULT_NAME;$('banner').hidden=true;
 }
@@ -69,26 +106,67 @@ async function connect(c){
     if(!s.exists()){if(!busy)showLink('코드가 바뀌었어요. 새 코드를 입력해 주세요.');return}
     st=s.val();render();
     if(first){first=false;resume()}
+    checkPay();
   });
+}
+const paying=()=>!!(st.pay&&st.pay.on&&st.pay.price>0);
+// 돈을 받는 경우에는 남은 재고보다 많이 고를 수 없음
+const limit=()=>paying()?Math.max(1,Math.min(maxTimes(st),itemList(st).reduce((s,i)=>s+(chance(st,i)>0?i.stock:0),0))):maxTimes(st);
+const won=v=>Number(v).toLocaleString('ko-KR')+'원';
+function openPay(){
+  if($('pay').hidden){$('payMsg').textContent='입금이 확인되면 뽑기가 시작돼요.';$('payRetry').hidden=true;$('payCancel').hidden=false;delete $('payCancel').dataset.armed;$('payCancel').textContent='취소'}
+  const r=(st.requests||{})[payId];
+  busy=true;$('play').inert=true;$('pay').hidden=false;render();
+  if(!r)return;
+  $('payCount').textContent=r.n+'회 뽑기';$('payAmount').textContent=won(r.amount);$('payAccount').textContent=r.account;
+}
+function closePay(msg){
+  payId='';store.set('gachaPay',null);$('pay').hidden=true;$('play').inert=false;busy=false;render();
+  if(msg)$('msg').textContent=msg;
+}
+async function requestPay(){
+  const n=times;
+  payId='r'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  store.set('gachaPay',payId);busy=true;render();
+  try{await shop(code,'state/requests/'+payId).set({n,amount:n*st.pay.price,account:st.pay.account||'',status:'waiting',time:new Date().toLocaleTimeString('ko-KR')})}
+  catch(e){closePay('요청을 보내지 못했어요. 다시 눌러 주세요.');return}
+  openPay();
+}
+function checkPay(){
+  if(!payId||drawing)return;
+  const r=(st.requests||{})[payId];
+  if(!r)return closePay('요청이 취소됐어요.');
+  openPay();
+  if(r.status==='rejected'){shop(code,'state/requests/'+payId).remove();return closePay('입금이 확인되지 않았어요. 직원에게 문의해 주세요.')}
+  if(r.status==='paid')doDraw(r.n,payId);
+}
+function draw(){
+  if(busy||!st)return;
+  if(!connected){$('msg').textContent='인터넷 연결이 끊겼어요. 잠시 후 다시 눌러 주세요.';return}
+  if(paying())requestPay();else doDraw(times);
 }
 function render(){
   if(!st)return;
   const name=st.name||DEFAULT_NAME;$('shopName').textContent=name;document.title=name;
   $('banner').hidden=!images._banner;if(images._banner)$('banner').src=images._banner;
   const ok=itemList(st).some(i=>chance(st,i)>0);
-  times=Math.min(Math.max(1,times),maxTimes(st));$('times').textContent=times+'회';
-  $('go').disabled=busy||!ok;$('minus').disabled=busy||times<=1;$('plus').disabled=busy||times>=maxTimes(st);
+  times=Math.max(1,Math.min(times,limit()));$('times').textContent=times+'회';
+  $('go').disabled=busy||!ok;$('minus').disabled=busy||times<=1;$('plus').disabled=busy||times>=limit();
   if(!busy)$('msg').textContent=ok?'':'준비된 상품이 모두 나갔어요.';
 }
-async function draw(){
-  if(busy||!st)return;
-  if(!connected){$('msg').textContent='인터넷 연결이 끊겼어요. 잠시 후 다시 눌러 주세요.';return}
-  busy=true;render();$('msg').textContent='두근두근…';$('globe').classList.add('shake');
-  const n=times, batch=Date.now();let got=[], res;
+async function doDraw(n,paidId){
+  drawing=true;busy=true;$('payRetry').hidden=true;$('payCancel').hidden=!!paidId;
+  if(paidId)$('payMsg').textContent='입금 확인 완료! 🎉';
+  render();$('msg').textContent='두근두근…';$('globe').classList.add('shake');
+  const batch=Date.now();let got=[], res;
   try{
     res=await shop(code,'state').transaction(cur=>{
       if(cur===null)return cur;
       got=[];cur.log=cur.log||{};
+      if(paidId){
+        if(!cur.requests||!cur.requests[paidId]||cur.requests[paidId].status!=='paid')return;
+        delete cur.requests[paidId];
+      }
       for(let k=0;k<n;k++){
         const pool=itemList(cur).filter(i=>chance(cur,i)>0);
         if(!pool.length)break;
@@ -103,11 +181,17 @@ async function draw(){
     },undefined,false);
   }catch(e){res=null}
   if(!res||!res.committed||!res.snapshot.exists()){
-    busy=false;$('globe').classList.remove('shake');render();
-    if(!res)$('msg').textContent='뽑지 못했어요. 다시 눌러 주세요.';
+    drawing=false;$('globe').classList.remove('shake');
+    if(paidId){ // 돈을 이미 받았으므로 요청을 남겨두고 다시 시도
+      $('payMsg').textContent='뽑기를 시작하지 못했어요. 직원에게 알리고 다시 눌러 주세요.';$('payRetry').hidden=false;
+      return;
+    }
+    busy=false;render();$('msg').textContent='뽑지 못했어요. 다시 눌러 주세요.';
     return;
   }
   store.set('gachaPending',JSON.stringify({got,asked:n}));
+  if(paidId){payId='';store.set('gachaPay',null);$('pay').hidden=true;$('play').inert=false}
+  drawing=false;
   setTimeout(()=>start(got,n),1200);
 }
 function start(got,n){
@@ -117,37 +201,100 @@ function start(got,n){
 }
 function resume(){
   let p=null;try{p=JSON.parse(store.get('gachaPending'))}catch(e){}
-  if(p&&p.got&&p.got.length)start(p.got,p.asked);
+  if(p&&p.got&&p.got.length)return start(p.got,p.asked);
+  payId=store.get('gachaPay')||'';
 }
 function step(name,hint,clickable){$('scene').dataset.step=name;$('hint').textContent=hint;$('scene').disabled=!clickable;if(clickable)$('scene').focus()}
+const calm=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+const isA=grade=>/^a\s*(상|등급)?$/i.test((grade||'').trim());
+const rnd=(x,y)=>x+Math.random()*(y-x);
+const an=(e,k,o)=>e.animate(k,Object.assign({fill:'forwards'},o));
+function clearFx(){
+  timers.forEach(clearTimeout);timers=[];
+  $('stage').getAnimations({subtree:true}).forEach(x=>{if(!window.CSSAnimation||!(x instanceof CSSAnimation))x.cancel()});
+  $('fx').textContent='';$('fxBack').textContent='';
+}
 function showCapsule(){
- const i=queue[at], sc=$('scene');
- $('count').textContent=`${at+1} / ${queue.length}`;
- sc.style.setProperty('--c',colors[Math.random()*colors.length|0]);
- sc.querySelector('.paper').textContent='?';
- sc.querySelector('.photo').replaceChildren();
- $('next').hidden=true;$('skip').hidden=false;
- step('drop','캡슐이 나오는 중…');
- later(()=>step('ready','캡슐을 눌러 열어보세요',true),900);
+  clearFx();
+  const sc=$('scene');
+  $('count').textContent=`${at+1} / ${queue.length}`;
+  sc.style.setProperty('--c',colors[Math.random()*colors.length|0]);
+  sc.querySelector('.photo').replaceChildren();
+  $('next').hidden=true;$('skip').hidden=false;
+  step('drop','캡슐이 나오는 중…');
+  later(()=>step('ready','캡슐을 눌러 열어보세요',true),900);
+}
+// 이펙트 조각 하나를 캡슐 중심에 만들고, 끝나면 지움
+function bit(css,text,layer){
+  const r=$('scene').getBoundingClientRect(), i=el('i',text||'');
+  i.style.cssText='left:'+(r.left+r.width/2)+'px;top:'+(r.top+r.height/2)+'px;'+css;
+  $(layer||'fx').append(i);return i;
+}
+const gone=(node,a)=>{a.onfinish=()=>node.remove()};
+const heartColors=['#ff9fc6','#fff','#fff3b0','#ff6f9f'];
+function heart(size,dx,dy,dur,delay){
+  const h=bit('margin:-'+size/2+'px 0 0 -'+size/3+'px;font-size:'+size+'px;color:'+heartColors[Math.random()*4|0],'♥');
+  gone(h,an(h,[{opacity:0,transform:'scale(.2)'},{opacity:1,transform:'translate('+dx*.7+'px,'+dy*.7+'px) scale(1.2) rotate('+rnd(-30,30)+'deg)',offset:.5},{opacity:0,transform:'translate('+dx+'px,'+(dy+40)+'px) scale(.8)'}],{duration:dur,delay:delay||0,easing:'ease-out',fill:'both'}));
+}
+function ring(color,delay,to){
+  const r=bit('width:130px;height:130px;margin:-65px 0 0 -65px;border-radius:50%;border:8px solid '+color+';box-sizing:border-box;opacity:0');
+  gone(r,an(r,[{opacity:1,transform:'scale(.3)'},{opacity:0,transform:'scale('+to+')'}],{duration:700,delay,easing:'ease-out'}));
+}
+function beam(angle){
+  const r=bit('width:40px;height:240px;margin-left:-20px;transform-origin:50% 0;background:#fff3b0;opacity:0;clip-path:polygon(50% 0,100% 100%,0 100%)','','fxBack');
+  const t='rotate('+angle+'deg)';
+  gone(r,an(r,[{opacity:0,transform:t+' scaleY(.2)'},{opacity:.85,transform:t+' scaleY(1)',offset:.4},{opacity:0,transform:t+' scaleY(.6)'}],{duration:380}));
+}
+function confetti(){
+  const cs=['#ff6f9f','#ffd84d','#fff','#8fd8ff','#b9f2a0','#d6a8ff'];
+  for(let j=0;j<140;j++){
+    const c=el('i'), w=rnd(7,12), x=rnd(-60,60);
+    c.style.cssText='left:'+rnd(0,100)+'%;top:-20px;width:'+w+'px;height:'+w*rnd(1,2)+'px;background:'+cs[j%cs.length];
+    $('fx').append(c);
+    gone(c,an(c,[{transform:'none'},{transform:'translate('+x/2+'px,'+innerHeight*.5+'px) rotate('+rnd(200,500)+'deg) rotateY(360deg)'},{transform:'translate('+x+'px,'+(innerHeight+60)+'px) rotate('+rnd(500,1000)+'deg) rotateY(720deg)'}],{duration:rnd(2200,3800),delay:rnd(0,1400),fill:'both'}));
+  }
+}
+function showPaper(i){
+  const box=$('scene').querySelector('.photo');
+  box.replaceChildren(el('div',i.grade?(isA(i.grade)?'🎊 A상 🎊':i.grade+(/(상|등급)$/.test(i.grade)?'':'상')):'당첨!','grade'));
+  if(i.img){const im=el('img');im.src=i.img;im.alt=i.name;box.append(im)}else box.append(el('span','🎁','none'));
+  box.append(el('b',i.name));
+  step('paper',isA(i.grade)?'A상 당첨! 축하해요! 🎉':'축하해요! 🎉');
+  $('skip').hidden=at===queue.length-1;
+  $('next').hidden=false;$('next').textContent=at<queue.length-1?'다음 캡슐':'결과 보기';$('next').focus({preventScroll:true});
 }
 $('scene').onclick=()=>{
- const i=queue[at], sc=$('scene'), now=sc.dataset.step;
- if(now==='ready'){
-  step('crack','딸깍… 딸깍…');
-  later(()=>step('paper','종이가 나왔어요! 눌러서 펼치기',true),900);
- }else if(now==='paper'){
-  step('unfold','펼치는 중…');
-  later(()=>{sc.querySelector('.paper').textContent=i.grade?i.grade+'!':'당첨!'},600);
+  const sc=$('scene');if(sc.dataset.step!=='ready')return;
+  const i=queue[at], cap=sc.querySelector('.cap'), seam=sc.querySelector('.seam');
+  if(calm()){showPaper(i);return}
+  step('crack','두근두근…');
+  [[0,26,7],[450,46,13],[900,70,20]].forEach(([when,up,deg],n)=>later(()=>{
+    an(cap,[{transform:'none'},{transform:'translateY(6px) scale(1.18,.8)',offset:.15},{transform:'translateY(-'+up+'px) rotate(-'+deg+'deg) scale(.92,1.1)',offset:.45},{transform:'translateY(-'+up/2+'px) rotate('+deg+'deg)',offset:.7},{transform:'translateY(0) scale(1.14,.86)',offset:.9},{transform:'none'}],{duration:450});
+    an(seam,[{opacity:.3,transform:'scaleX(.4)'},{opacity:1,transform:'scale('+(1+n*.12)+','+(1+n*.6)+')'},{opacity:.6,transform:'scaleX(1)'}],{duration:450});
+    beam(90+rnd(-20,20));beam(-90+rnd(-20,20));if(n>0)[60,-60,120,-120].forEach(beam);
+    for(let j=0;j<2+n*3;j++)heart(rnd(16,24+n*4),(j%2?1:-1)*rnd(80,140),rnd(-80,40),600,rnd(0,150));
+  },when));
   later(()=>{
-   const box=sc.querySelector('.photo');
-   if(i.img){const im=el('img');im.src=i.img;im.alt=i.name;box.append(im)}else box.append(el('span','🎁','none'));
-   box.append(el('small',i.grade?i.grade+' 등급':'당첨'),el('b',i.name));
-   step('photo','축하해요! 🎉');$('skip').hidden=at===queue.length-1;
-   $('next').hidden=false;$('next').textContent=at<queue.length-1?'다음 캡슐':'결과 보기';$('next').focus();
-  },1700);
- }
+    const k=[];for(let j=0;j<=14;j++){const d=j%2?1:-1;k.push({transform:'translateX('+d*(3+j/2)+'px) rotate('+d*(4+j)+'deg) scale('+(1+j/40)+')'})}
+    an(cap,k,{duration:520});an(seam,[{opacity:.7},{opacity:1,transform:'scale(1.4,3)'}],{duration:520});
+  },1350);
+  later(()=>{
+    an($('flash'),[{opacity:0},{opacity:1,offset:.2},{opacity:0}],{duration:650});
+    cap.getAnimations().forEach(x=>x.cancel());seam.getAnimations().forEach(x=>x.cancel());
+    an(sc.querySelector('.top'),[{transform:'none'},{transform:'translate(-150px,-200px) rotate(-200deg)',opacity:0}],{duration:650,easing:'ease-out'});
+    an(sc.querySelector('.bottom'),[{transform:'none'},{transform:'translate(130px,220px) rotate(160deg)',opacity:0}],{duration:650,easing:'ease-in'});
+    ring('#fff',60,3.4);ring('#ff9fc6',180,3);ring('#fff3b0',300,2.6);
+    for(let j=0;j<26;j++){const a=j/26*6.283,r=rnd(110,220);heart(rnd(22,46),Math.cos(a)*r,Math.sin(a)*r*.85,rnd(900,1300),j%2*90)}
+  },1870);
+  later(()=>{
+    showPaper(i);
+    an(sc.querySelector('.photo'),[{opacity:0,transform:'scale(0) rotate(-200deg)'},{opacity:1,transform:'scale(1.15) rotate(8deg)',offset:.65},{opacity:1,transform:'scale(.95) rotate(-4deg)',offset:.82},{opacity:1,transform:'none'}],{duration:700});
+    for(let j=0;j<16;j++)heart(rnd(14,24),rnd(-200,200),rnd(-190,80),rnd(1200,1800),rnd(300,1200));
+    if(isA(i.grade))confetti();
+  },2100);
 };
 function finish(){
+  clearFx();
  timers.forEach(clearTimeout);timers=[];$('stage').hidden=true;$('play').inert=false;busy=false;
  $('results').replaceChildren(...queue.map((i,k)=>{
   const d=el('div',null,'prize');d.style.animationDelay=k*.07+'s';
@@ -161,6 +308,11 @@ $('next').onclick=()=>{timers.forEach(clearTimeout);timers=[];if(++at<queue.leng
 $('skip').onclick=finish;
 $('done').onclick=()=>{$('result').hidden=true;$('play').inert=false;render()};
 $('go').onclick=draw;
+$('payRetry').onclick=()=>{const r=(st.requests||{})[payId];if(r)doDraw(r.n,payId)};
+$('payCancel').onclick=()=>{
+  if($('payCancel').dataset.armed){delete $('payCancel').dataset.armed;$('payCancel').textContent='취소';const id=payId;closePay();shop(code,'state/requests/'+id).remove()}
+  else{$('payCancel').dataset.armed=1;$('payCancel').textContent='입금 전이면 한 번 더';}
+};
 $('minus').onclick=()=>{times--;render()};$('plus').onclick=()=>{times++;render()};
 $('linkForm').onsubmit=e=>{e.preventDefault();const c=cleanCode($('code').value);if(!validCode(c)){$('linkMsg').textContent='코드는 영문과 숫자 6~20자예요.';return}connect(c)};
 $('gear').onclick=()=>{$('unlink').hidden=!$('unlink').hidden;$('pinMsg').textContent=''};

@@ -6,6 +6,10 @@
 <title>가챠 관리자</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=Jua&display=swap">
 <link rel="stylesheet" href="style.css">
+<style>
+.wait{border:3px solid var(--hot);border-radius:16px;padding:12px;margin-top:10px;text-align:center;background:#fff3b0}
+.wait b{display:block;font-size:1.6rem}
+</style>
 </head>
 <body>
 <header><span class="deco" style="left:4%;top:14px" aria-hidden="true">★</span><span class="deco cream" style="right:5%;top:20px" aria-hidden="true">★</span><span class="deco" style="right:12%;bottom:44px" aria-hidden="true">♥</span><span class="deco cream" style="left:11%;bottom:40px" aria-hidden="true">♥</span>
@@ -25,6 +29,15 @@
 <div id="admin" hidden>
 <div class="row"><button id="logout">로그아웃</button></div>
 <p id="adminMsg" role="status" class="center" style="margin:0"></p>
+<section class="card" id="waitCard"><h2>💰 입금 확인 대기</h2><p id="noWait">대기 중인 요청이 없어요.</p><div id="waits"></div></section>
+<section class="card"><h2>입금 설정</h2>
+<form id="payForm" style="display:grid;gap:10px;margin-top:12px">
+<label><input type="checkbox" id="payOn"> 입금 확인 후 뽑기 사용</label>
+<label>1회 가격(원) <input id="price" type="number" min="0" step="1" style="width:140px"></label>
+<label for="account">입금 계좌 안내</label>
+<textarea id="account" maxlength="200" placeholder="은행명&#10;계좌번호&#10;예금주"></textarea>
+<button class="main">저장</button>
+</form></section>
 <section class="card"><h2>연동 코드</h2><p>가챠 페이지에 이 코드를 입력하면 연결돼요. 지금 코드: <b id="current"></b></p><form id="codeForm" class="row"><input id="newCode" autocomplete="off" autocapitalize="none" aria-label="새 코드" placeholder="새 코드" required><button class="main">코드 바꾸기</button></form></section>
 <section class="card"><h2>1번에 뽑을 수 있는 최대 횟수</h2><form id="maxForm" class="row" style="margin-top:12px"><input id="maxTimes" type="number" min="1" max="100" step="1" required aria-label="최대 횟수" style="width:110px"><button class="main">저장</button></form></section>
 <section class="card"><h2>메인 이미지</h2><p>제목 아래에 보일 그림이에요. 행사 포스터나 캐릭터 이미지를 올려 주세요.</p><div class="row"><input id="bannerFile" type="file" accept="image/*" aria-label="메인 이미지"><button id="bannerDel">이미지 빼기</button></div></section>
@@ -74,7 +87,7 @@ function open_(c){
 }
 function close_(){
   if(code){shop(code,'state').off();shop(code,'images').off()}
-  code='';sessionStorage.removeItem('gachaAdmin');
+  code='';payDirty=false;sessionStorage.removeItem('gachaAdmin');
   $('admin').hidden=true;$('login').hidden=false;$('pin').value='';$('loginMsg').textContent='';$('total').textContent=0;
 }
 $('loginForm').onsubmit=async e=>{
@@ -102,6 +115,19 @@ function render(){
   if(idle($('siteName')))$('siteName').value=name;
   if(idle($('maxTimes')))$('maxTimes').value=maxTimes(st);
   $('mode').value=st.mode||'stock';
+  const pay=st.pay||{};
+  if(!payDirty){$('payOn').checked=!!pay.on;$('price').value=pay.price||'';$('account').value=pay.account||''}
+  const waits=Object.entries(st.requests||{}).filter(([,r])=>r.status!=='rejected').sort(([a],[b])=>a<b?-1:1);
+  $('noWait').hidden=!!waits.length;
+  $('waits').replaceChildren(...waits.map(([id,r])=>{
+    const d=el('div',null,'wait');d.append(el('b',Number(r.amount).toLocaleString('ko-KR')+'원'),el('p',`${r.n}회 · ${r.time} 요청`));
+    const row=el('div',null,'row');
+    if(r.status==='paid')row.append(el('span','확인 완료, 태블릿에서 뽑기를 기다리는 중'));
+    else{const ok=el('button','입금 확인','main');ok.onclick=()=>setStatus(id,'paid','입금을 확인했어요.');row.append(ok)}
+    const no=el('button',r.status==='paid'?'요청 삭제':'거절');
+    no.onclick=()=>{if(!no.dataset.armed){no.dataset.armed=1;no.textContent='한 번 더';return}if(r.status==='paid')run(shop(code,'state/requests/'+id).remove(),'삭제했어요.');else setStatus(id,'rejected','거절했어요.')};
+    row.append(no);d.append(row);return d;
+  }));
   const focus=document.activeElement&&document.activeElement.dataset.key, typed=focus&&document.activeElement.value;
   $('rows').replaceChildren(...list.map(i=>{
     const tr=el('tr',null,i.stock?'':'out');tr.append(photoCell(i));
@@ -127,6 +153,16 @@ function photoCell(i){
   f.onchange=async()=>{if(!f.files[0])return;try{await put('images/'+i.id,await shrink(f.files[0]),i.name+' 사진을 저장했어요.')}catch(x){say('이 사진은 읽을 수 없어요. JPG나 PNG를 골라 주세요.')}};
   lab.append(f);td.append(lab);return td;
 }
+let payDirty=false;
+// 손님이 그 사이 취소했으면 되살리지 않음
+const setStatus=(id,status,msg)=>run(shop(code,'state/requests/'+id).transaction(cur=>{if(cur===null)return cur;cur.status=status;return cur},undefined,false),msg);
+$('payForm').oninput=()=>{payDirty=true};
+$('payForm').onsubmit=e=>{
+  e.preventDefault();
+  const pay={on:$('payOn').checked,price:num($('price').value),account:$('account').value.trim()};
+  if(pay.on&&(!pay.price||!pay.account))return say('가격과 계좌 안내를 모두 입력해 주세요.');
+  payDirty=false;put('state/pay',pay,'입금 설정을 저장했어요.');
+};
 let seq=0;
 function newItem(name,grade,stock,weight){
   const id='i'+Date.now().toString(36)+(seq++).toString(36)+Math.random().toString(36).slice(2,5);
