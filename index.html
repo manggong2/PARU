@@ -32,6 +32,11 @@
 #payAmount{font-family:Jua,sans-serif;font-size:2.6rem;color:#c2406f;margin:6px 0}
 #payAccount{white-space:pre-line;font-size:1.3rem;border:3px dashed var(--pink);border-radius:16px;padding:14px;overflow-wrap:anywhere;user-select:text}
 </style>
+<style>
+/* 결과 카드는 개수와 상관없이 같은 크기 */
+#results{display:flex;flex-wrap:wrap;justify-content:center}
+#results .prize{width:min(190px,calc(50% - 6px))}
+</style>
 </head>
 <body>
 <header><span class="deco" style="left:4%;top:14px" aria-hidden="true">★</span><span class="deco cream" style="right:5%;top:20px" aria-hidden="true">★</span><span class="deco" style="right:12%;bottom:44px" aria-hidden="true">♥</span><span class="deco cream" style="left:11%;bottom:40px" aria-hidden="true">♥</span>
